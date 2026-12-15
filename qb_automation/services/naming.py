@@ -48,6 +48,8 @@ def sanitize_segment(segment: str) -> str:
     """Strip illegal chars, collapse whitespace.  Preserves em dashes inside text."""
     cleaned = _BANNED_RE.sub("", segment)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    # Ensure "and" is not capitalized as "And"
+    cleaned = re.sub(r'\bAnd\b', 'and', cleaned)
     return cleaned
 
 

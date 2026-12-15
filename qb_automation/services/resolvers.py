@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 # fuzzy matching so known aliases resolve cleanly with no picks.
 VENDOR_ALIASES: dict[str, str] = {
     "globalcare": "Global Care Dialysis Consultancy",
+    "brad management": "Old Orchard",
+    "brad management (old orchard)": "Old Orchard",
 }
 
 

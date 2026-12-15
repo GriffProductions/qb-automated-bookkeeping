@@ -125,3 +125,18 @@ Do not assume Vendor names, Account names, or Bank names are identical across th
 - **The Danger of Generic Names:** Agents must not blindly run the extraction pipeline on generic filenames (e.g., Owner Packet.pdf, Invoice.pdf) without providing a company_key. If the filename lacks an entity hint, the pipeline will fail.
 - **The Requirement:** The agent must first read the raw PDF text to locate the property address or entity name, dynamically map it to the correct backend company_key (e.g., egas_lenox_crest_series_4), and pass that key explicitly into the pipeline.
 - **Tag Cleanup:** After extraction, agents must ensure the final filename uses the clean visual tag (e.g., Lenox Crest) and surgically strip out any leaked backend keys from the output.
+
+
+### 4. Dialysis Division Invariant Naming Rules (ARC / GlobalCare / Clinics)
+All GlobalCare billing consultancy invoices and ARC management fee invoices belong to entity **ARC** (ARC — American Renal Care) and must end in — ARC.pdf:
+1. **GlobalCare Dialysis Consultancy Invoices:**
+   - Format: YYYY-MM-DD Invoice <num> & Collection Backup for <Spelled Out Facility Name> — GlobalCare Dialysis Consultancy — <Month Year> collections — <amount> — ARC.pdf
+   - Facilities must ALWAYS be spelled out:
+     - LCD -> Laurel Canyon Dialysis
+     - NKC -> Northridge Kidney Center
+     - SCD -> Santa Clarita Dialysis
+   - Amount: The actual invoice fee due to GlobalCare (not gross collections).
+2. **American Renal Care Management Fee Invoices (10% Dues to Manager):**
+   - Format: YYYY-MM-DD Invoice <num> to <Spelled Out Facility Name> — <Month> collections — <amount> — ARC.pdf
+   - Facility names must be spelled out (Laurel Canyon Dialysis, Northridge Kidney Center, Santa Clarita Dialysis).
+   - Suffix must always be — ARC.pdf (not the clinic initials).

@@ -38,6 +38,17 @@ DocType is one of: Payment, Invoice, Bill-and-Payment, Mortgage, Tax, Insurance.
 - Insurance: policies, renewals, certificates.
 
 Rules:
+- Brad Management: If the vendor is Brad Management, the vendor segment in the filename MUST be strictly "Brad Management (Old Orchard)".
+- Dates: IGNORE email forwarding headers (e.g., "From:", "Sent:", "Forwarded message"). Look for the actual "Statement Date", "Bill Date", or transaction date in the core document body.
+- Missing Vendors: Do not default to "Unknown Vendor". Look for prominent letterhead names (e.g., Motus Insurance Services, City of Las Vegas).
+- Mortgages: You MUST extract the outstanding principal balance (often labeled 'Outstanding Principal' or 'Unpaid Balance'). Append it directly to the vendor name, e.g., 'PNC Bank principal 21636.58'.
+- Tax Refunds: If the document is a "Tax Refund" (like a Bank & Corp Tax Refund), ensure the vendor is captured as the issuing entity (e.g., "State of California" or "Franchise Tax Board") and the refund amount MUST be negative.
+- AT&T: Distinguish between "Elevator phone" and "TV, internet & phone" based on context, and include that phrase in the detail segment.
+- Checks: Look carefully at the OCR text for check numbers (often isolated 3-4 digit numbers at the top right, or trailing at the very end of the routing string at the bottom like 3222 6017).
+- Incoming Checks: If the document is an incoming check (like a rent collection from Infinity Building Supplies or SBA 2012 TC Assets), the doc_type MUST be 'Collection Check'.
+- Entity Routing: For City of Las Vegas Sewer Services or property taxes, ALWAYS check the service address in the body to determine the correct entity (e.g., "1920 Sondrio Dr", "10341 Pompei Pl", "9837 Lenox Crest Pl"). Do not let email forward headers dictate the entity.
+- Payment Accounts: You MUST extract exact payment strings like "Visa 0722", "Visa 6641", "Chase 30", "BofA 2265", or "Chase 1630" if present. Include them in the doc phrase or memo.
+- Taxes: If the document is a secured property tax bill (mentions Assessor's ID or Parcel Number), vendor is strictly 'Los Angeles County Tax Collector'. If it mentions FTB, vendor is 'Franchise Tax Board'.
 - date is the document/transaction date in YYYY-MM-DD.
 - amount is the total (largest transaction total, NOT rates/percentages), positive; refunds/credits negative.
 - unit_class captures unit tags like "Unit 200", "Unit 96", or ARC clinic
@@ -49,13 +60,11 @@ Rules:
 - suggested_filename follows the convention above WITHOUT the .pdf extension,
   uses ' — ' separators, and must not contain <>:"/\\|?*.
 - SPECIAL CASES (always apply):
-  * ARC outgoing invoices (American Renal Care bills a clinic): head stays
-    "DATE Invoice", ref is "Invoice <N> to <Full Clinic Name>", NO vendor
-    segment, tag is always ARC.
+  * ARC outgoing invoices (American Renal Care bills a clinic): the entire doc phrase + ref should just be "DATE Invoice <N> to <Full Clinic Name>". Do not duplicate the word "Invoice". Ensure you capture the full amount with correct decimal places (e.g. 87497.05, NOT 874970.50).
   * GlobalCare invoices: unit slot is the SPELLED-OUT facility
     ("GlobalCare — Northridge Kidney Center"), tag always ARC.
-  * Checks: date is the CHECK date; head is "DATE Check <N> & Bill" (or & Invoice).
-  * Statements (HOA/bank/owner) are never "Payment & Bill" — head keeps the
+  * Checks: Look carefully for a 3-5 digit check number (often near the top right, or trailing after the routing/account numbers at the bottom). Date is the CHECK date (if legible), otherwise fall back to the invoice/bill date. Set doc_type to "Bill-and-Payment" and populate check_no. Head is "DATE Check <N> and Bill" (or and Invoice).
+  * Statements (HOA/bank/owner) are never "Payment and Bill" — head keeps the
     statement kind ("DATE HOA Statement") even when autopay text appears.
   * Bills/invoices default to the INVOICE/BILL date, never due/payment dates.
     Payment-confirmation date applies only with real payment proof, and then
@@ -70,7 +79,7 @@ Return ONLY the structured object.
 - Single-page invoices are Invoice unless a check or explicit payment
   receipt is present; remit-stub wording doesn't count.
 - LADWP bills are Invoice with "Electricity & water" detail.
-- A check page plus renewal certificate → "DATE Check <N> & Renewal Certificate".
+- A check page plus renewal certificate → "DATE Check <N> and Renewal Certificate".
 
 When a vendor/account/class roster is provided below, vendor MUST be one of
 the listed vendors (exact spelling — if the document names a vendor not on
@@ -947,7 +956,7 @@ def _heuristic_extract(text: str, company_key: str, source_name: str = "",
             # Uploader-labeled renewal (certificate OCR often degrades).
             kind_word = "Renewal Certificate"
         else:
-            kind_word = "Invoice" if re.search(r"(?i)\binvoice\b", text) else "Bill"
+            kind_word = "Invoice" if (inv_no is not None and re.search(r"(?i)\binvoice\b", text)) else "Bill"
         check_seg = f"Check {check_no}" if check_no else "Check"
         head = f"{txn_date.isoformat()} {check_seg} & {kind_word}"
         ref, vendor_seg, unit_seg = None, vendor, unit
@@ -983,7 +992,13 @@ def _heuristic_extract(text: str, company_key: str, source_name: str = "",
     # right after the vendor.  Memo case is preserved verbatim — it is the
     # one segment allowed lowercase initial words.
     detail = VENDOR_MEMO.get(vkey)
-    suggested = build_filename(head, ref, pay_method, vendor_seg, detail, unit_seg,
+    if pay_method and pay_method.lower() not in head.lower():
+        parts = head.split(" ", 1)
+        if len(parts) == 2:
+            head = f"{parts[0]} {pay_method} {parts[1]}"
+        else:
+            head = f"{head} {pay_method}"
+    suggested = build_filename(head, ref, None, vendor_seg, detail, unit_seg,
                                amount_seg, tag)
     issues = verify_conformance(suggested + ".pdf")
     if issues:
@@ -1125,6 +1140,19 @@ def extract_transaction(
     if use_llm:
         llm_result = _call_gemini(text, company_key, examples_text, _load_profile_block(company_key))
         if llm_result is not None:
+            # Overwrite the ugly company_key tag with the visual Company.tag
+            company = get_company(company_key)
+            if company and company.tag:
+                import re
+                from qb_automation.services.naming import SEP
+                stem = llm_result.suggested_filename
+                if stem.lower().endswith(".pdf"):
+                    stem = stem[:-4]
+                # The tag is everything after the last SEP
+                parts = stem.split(SEP)
+                if len(parts) > 1:
+                    parts[-1] = company.tag
+                    llm_result.suggested_filename = SEP.join(parts)
             return llm_result
     return _heuristic_extract(text, company_key, source_name, n_pages=n_pages,
                               overrides=overrides)

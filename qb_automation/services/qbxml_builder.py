@@ -82,9 +82,12 @@ def build_qbxml(txn: ExtractedTransaction, request_id: int = 1,
     is_bill = txn.doc_type in _BILL_TYPES and not (txn.check_no or txn.check_present)
     request_type = "BillAddRq" if is_bill else "CheckAddRq"
     txn_date = _txn_date(txn.date)
-    # RefNumber carries the searchable document number (check/invoice);
-    # legacy vendor+date fallback when unknown.
-    ref = txn.doc_ref or f"{txn.vendor} {_txn_date(txn.date)} {txn.amount:.2f}".strip()
+    # RefNumber carries the searchable document number (check/invoice).
+    # For checks, never omit it or fall back to vendor strings to prevent auto-sequencing.
+    if not is_bill:
+        ref = txn.check_no or txn.doc_ref or "Online"
+    else:
+        ref = txn.doc_ref or f"{txn.vendor} {_txn_date(txn.date)} {txn.amount:.2f}".strip()
 
     key = resolvers.company_key_for_display(txn.company_name)
     if key is None:
